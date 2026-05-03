@@ -49,6 +49,7 @@ import {
   type AnthropicUserMessage,
 } from "./anthropic-types"
 import { normalizeToolSchema } from "./non-stream-translation"
+import { budgetToEffort } from "./preprocess"
 
 const MESSAGE_TYPE = "message"
 const COMPACTION_SIGNATURE_PREFIX = "cm1#"
@@ -89,7 +90,12 @@ export const translateAnthropicMessagesToResponsesPayload = (
     store: false,
     parallel_tool_calls: true,
     reasoning: {
-      effort: getReasoningEffortForModel(payload.model),
+      effort:
+        budgetToEffort(
+          payload.thinking?.type === "enabled" ?
+            payload.thinking.budget_tokens
+          : undefined,
+        ) ?? getReasoningEffortForModel(payload.model),
       summary: "detailed",
     },
     include: ["reasoning.encrypted_content"],

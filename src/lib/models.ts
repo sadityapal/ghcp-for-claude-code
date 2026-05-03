@@ -9,6 +9,22 @@ export const findEndpointModel = (sdkModelId: string): Model | undefined => {
     return exactMatch
   }
 
+  // Reverse the version-dot-to-hyphen rewrite done in routes/models/route.ts.
+  // We advertise hyphenated IDs (`claude-opus-4-7-1m-internal`) so the
+  // client's capability check accepts them, but Copilot expects the dotted
+  // form (`claude-opus-4.7-1m-internal`) upstream. Only the version
+  // segment is touched — suffixes like `1m-internal` stay hyphenated.
+  const dehyphenated = sdkModelId.replace(
+    /^(claude-(?:opus|sonnet|haiku)-)(\d+)-(\d+)/,
+    "$1$2.$3",
+  )
+  if (dehyphenated !== sdkModelId) {
+    const dehyphenatedMatch = models.find((m) => m.id === dehyphenated)
+    if (dehyphenatedMatch) {
+      return dehyphenatedMatch
+    }
+  }
+
   const normalized = _normalizeSdkModelId(sdkModelId)
   if (!normalized) {
     return undefined
