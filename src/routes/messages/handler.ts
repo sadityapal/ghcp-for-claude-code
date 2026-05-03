@@ -1,5 +1,7 @@
 import type { Context } from "hono"
 
+import consola from "consola"
+
 import type { Model } from "~/services/copilot/get-models"
 
 import { awaitApproval } from "~/lib/approval"
@@ -77,7 +79,15 @@ export async function handleCompletion(c: Context) {
     await awaitApproval()
   }
 
-  const selectedModel = findEndpointModel(anthropicPayload.model)
+  const requestedModel = anthropicPayload.model
+  const selectedModel = resolveModelWithLongContext(
+    findEndpointModel(anthropicPayload.model),
+    anthropicBeta,
+  )
+
+  consola.info(
+    `[diag-resolve] requested=${requestedModel} resolved=${selectedModel?.id ?? "none"} anthropic-beta=${anthropicBeta ?? "absent"}`,
+  )
   anthropicPayload.model = selectedModel?.id ?? anthropicPayload.model
 
   if (shouldUseMessagesApi(selectedModel)) {
@@ -114,6 +124,26 @@ export async function handleCompletion(c: Context) {
 
 const RESPONSES_ENDPOINT = "/responses"
 const MESSAGES_ENDPOINT = "/v1/messages"
+
+// Claude Code sends the same model ID (e.g. `claude-opus-4-7`) for both the
+// 200k and 1M context variants; the 1M selection is signalled via the
+// `anthropic-beta: context-1m-2025-08-07` header. Copilot exposes the 1M
+// variant as a distinct model ID (`*-1m-internal`), so route to it when the
+// beta header indicates 1M and a long-context sibling exists.
+const resolveModelWithLongContext = (
+  selectedModel: Model | undefined,
+  anthropicBeta: string | null | undefined,
+): Model | undefined => {
+  if (
+    !selectedModel
+    || !anthropicBeta?.includes("context-1m")
+    || selectedModel.id.includes("1m-internal")
+  ) {
+    return selectedModel
+  }
+  const longContextId = `${selectedModel.id}-1m-internal`
+  return state.models?.data.find((m) => m.id === longContextId) ?? selectedModel
+}
 
 const shouldUseResponsesApi = (selectedModel: Model | undefined): boolean => {
   return (

@@ -1,3 +1,5 @@
+import consola from "consola"
+
 import type { Model } from "~/services/copilot/get-models"
 
 import {
@@ -521,12 +523,54 @@ const filterAssistantThinkingBlocks = (
   }
 }
 
+// Map Claude Code's `thinking.budget_tokens` to a Copilot effort tier.
+// Used by the Responses API path when the client ships `budget_tokens`
+// rather than `output_config.effort` (older clients, or when model-name
+// gating in the client strips the explicit effort field).
+export const budgetToEffort = (
+  budget: number | undefined,
+): "low" | "medium" | "high" | "xhigh" | undefined => {
+  if (typeof budget !== "number" || budget <= 0) return undefined
+  if (budget < 2048) return "low"
+  if (budget < 12000) return "medium"
+  if (budget < 24000) return "high"
+  return "xhigh"
+}
+
+const dumpForDiag = (value: unknown): string =>
+  value === undefined ? "absent" : JSON.stringify(value)
+
+const resolveEffortTier = (
+  payload: AnthropicMessagesPayload,
+): {
+  effort: "low" | "medium" | "high" | "xhigh" | "max"
+  source: "client" | "config"
+} => {
+  // Prefer client-supplied output_config.effort so Claude Code's /effort
+  // slash command flows through. Fall back to the proxy config default.
+  const clientEffort = payload.output_config?.effort
+  if (clientEffort) {
+    return { effort: clientEffort, source: "client" }
+  }
+  const cfg = getReasoningEffortForModel(payload.model)
+  return {
+    effort: cfg === "none" || cfg === "minimal" ? "low" : cfg,
+    source: "config",
+  }
+}
+
 export const prepareMessagesApiPayload = (
   payload: AnthropicMessagesPayload,
   selectedModel?: Model,
 ): void => {
   stripCacheControl(payload)
   filterAssistantThinkingBlocks(payload)
+
+  // OBSERVE-ONLY DIAGNOSTIC: dump exactly what the client sent so we can see
+  // how `/effort` actually flows in.
+  consola.info(
+    `[diag-in] model=${payload.model} thinking=${dumpForDiag(payload.thinking)} output_config=${dumpForDiag(payload.output_config)} max_tokens=${payload.max_tokens} tool_choice=${dumpForDiag(payload.tool_choice)}`,
+  )
 
   const hasThinking = Boolean(payload.thinking)
 
@@ -535,27 +579,33 @@ export const prepareMessagesApiPayload = (
   const toolChoice = payload.tool_choice
   const disableThink = toolChoice?.type === "any" || toolChoice?.type === "tool"
 
-  if (selectedModel?.capabilities.supports.adaptive_thinking && !disableThink) {
-    payload.thinking = {
-      type: "adaptive",
-    }
-    // align with vscode copilot
-    if (!hasThinking) {
-      payload.thinking.display = "summarized"
-    }
-    if (payload.model === "claude-opus-4.7") {
-      payload.thinking.display = "summarized"
-    }
-    let effort = getReasoningEffortForModel(payload.model)
-    if (effort === "none" || effort === "minimal") {
-      effort = "low"
-    }
-    const reasoningEffort = selectedModel.capabilities.supports.reasoning_effort
-    if (reasoningEffort && !reasoningEffort.includes(effort)) {
-      effort = reasoningEffort.at(-1) as "low" | "medium" | "high"
-    }
-    payload.output_config = {
-      effort: effort,
-    }
+  if (!selectedModel?.capabilities.supports.adaptive_thinking || disableThink) {
+    return
   }
+
+  payload.thinking = {
+    type: "adaptive",
+  }
+  // align with vscode copilot
+  if (!hasThinking) {
+    payload.thinking.display = "summarized"
+  }
+  if (payload.model === "claude-opus-4.7") {
+    payload.thinking.display = "summarized"
+  }
+
+  const tier = resolveEffortTier(payload)
+  let { effort } = tier
+  const effortSource = tier.source
+
+  const reasoningEffort = selectedModel.capabilities.supports.reasoning_effort
+  if (reasoningEffort && !reasoningEffort.includes(effort)) {
+    effort = reasoningEffort.at(-1) as "low" | "medium" | "high"
+  }
+  payload.output_config = {
+    effort: effort,
+  }
+  consola.info(
+    `[diag-out] model=${payload.model} resolved_effort=${effort} source=${effortSource}`,
+  )
 }
