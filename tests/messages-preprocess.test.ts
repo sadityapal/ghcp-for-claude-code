@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import type { AnthropicMessagesPayload } from "../src/routes/messages/anthropic-types"
 
 import {
+  budgetToEffort,
   mergeToolResultForClaude,
   prepareMessagesApiPayload,
   stripToolReferenceTurnBoundary,
@@ -699,5 +700,23 @@ describe("prepareMessagesApiPayload", () => {
 
     expect(payload.thinking).toBeUndefined()
     expect(payload.output_config).toBeUndefined()
+  })
+})
+
+describe("client effort propagation (Claude Code /effort)", () => {
+  test("budgetToEffort maps thresholds correctly", () => {
+    expect(budgetToEffort(undefined)).toBeUndefined()
+    expect(budgetToEffort(0)).toBeUndefined()
+    expect(budgetToEffort(1024)).toBe("low")
+    expect(budgetToEffort(2047)).toBe("low")
+    expect(budgetToEffort(2048)).toBe("medium")
+    expect(budgetToEffort(8000)).toBe("medium")
+    expect(budgetToEffort(11999)).toBe("medium")
+    expect(budgetToEffort(12000)).toBe("high")
+    expect(budgetToEffort(20000)).toBe("high")
+    expect(budgetToEffort(23999)).toBe("high")
+    expect(budgetToEffort(24000)).toBe("xhigh")
+    expect(budgetToEffort(50000)).toBe("xhigh")
+    expect(budgetToEffort(50000)).toBe("xhigh")
   })
 })
