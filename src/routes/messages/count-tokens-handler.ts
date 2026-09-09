@@ -3,9 +3,9 @@ import type { Context } from "hono"
 import consola from "consola"
 
 import { getAnthropicApiKey, getClaudeTokenMultiplier } from "~/lib/config"
+import { findEndpointModelWithRefresh } from "~/lib/models"
 import { getTokenCount } from "~/lib/tokenizer"
 
-import { findEndpointModel } from "../../lib/models"
 import { type AnthropicMessagesPayload } from "./anthropic-types"
 import { translateToOpenAI } from "./non-stream-translation"
 
@@ -74,7 +74,9 @@ export async function handleCountTokens(c: Context) {
 
     const openAIPayload = translateToOpenAI(anthropicPayload)
 
-    const selectedModel = findEndpointModel(anthropicPayload.model)
+    const selectedModel = await findEndpointModelWithRefresh(
+      anthropicPayload.model,
+    )
     anthropicPayload.model = selectedModel?.id ?? anthropicPayload.model
 
     if (!selectedModel) {

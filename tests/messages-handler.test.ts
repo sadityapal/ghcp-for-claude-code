@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 import { Hono } from "hono"
 
 import type { AnthropicMessagesPayload } from "../src/routes/messages/anthropic-types"
+import type { Model } from "../src/services/copilot/get-models"
 
 const actualStateModule = await import("../src/lib/state")
 const actualConfigModule = await import("../src/lib/config")
@@ -9,10 +10,10 @@ const actualModelsModule = await import("../src/lib/models")
 const actualRateLimitModule = await import("../src/lib/rate-limit")
 const actualUtilsModule = await import("../src/lib/utils")
 
-const state = {
-  ...actualStateModule.state,
-  manualApprove: false,
-  verbose: false,
+const state = actualStateModule.state
+const originalState = {
+  manualApprove: state.manualApprove,
+  verbose: state.verbose,
 }
 
 let messagesApiEnabled = true
@@ -30,7 +31,10 @@ type FlowCallOptions = {
 
 let selectedModel: SelectedModel | undefined
 
-const findEndpointModel = mock((_: string) => selectedModel)
+const findEndpointModelWithRefresh = mock((modelId: string) => {
+  void modelId
+  return Promise.resolve(selectedModel as Model | undefined)
+})
 const handleWithMessagesApi = mock(
   (
     _c: unknown,
@@ -53,10 +57,6 @@ const handleWithChatCompletions = mock(
   ) => new Response("chat"),
 )
 
-await mock.module("~/lib/state", () => ({
-  ...actualStateModule,
-  state,
-}))
 await mock.module("~/lib/rate-limit", () => ({
   ...actualRateLimitModule,
   checkRateLimit: async () => {},
@@ -65,10 +65,6 @@ await mock.module("~/lib/config", () => ({
   ...actualConfigModule,
   getSmallModel: () => "small-model",
   isMessagesApiEnabled: () => messagesApiEnabled,
-}))
-await mock.module("~/lib/models", () => ({
-  ...actualModelsModule,
-  findEndpointModel,
 }))
 await mock.module("~/lib/utils", () => ({
   ...actualUtilsModule,
@@ -79,7 +75,9 @@ await mock.module("~/routes/messages/api-flows", () => ({
   handleWithChatCompletions,
 }))
 
-const { handleCompletion } = await import("../src/routes/messages/handler")
+const { handleCompletion, messagesHandlerDependencies } = await import(
+  "../src/routes/messages/handler"
+)
 
 const createApp = () => {
   const app = new Hono()
@@ -101,11 +99,21 @@ beforeEach(() => {
   state.verbose = false
   messagesApiEnabled = true
   selectedModel = undefined
+  messagesHandlerDependencies.findEndpointModelWithRefresh =
+    findEndpointModelWithRefresh
 
-  findEndpointModel.mockClear()
+  findEndpointModelWithRefresh.mockClear()
   handleWithMessagesApi.mockClear()
   handleWithResponsesApi.mockClear()
   handleWithChatCompletions.mockClear()
+})
+
+afterEach(() => {
+  selectedModel = undefined
+  state.manualApprove = originalState.manualApprove
+  state.verbose = originalState.verbose
+  messagesHandlerDependencies.findEndpointModelWithRefresh =
+    actualModelsModule.findEndpointModelWithRefresh
 })
 
 describe("messages handler orchestration", () => {
@@ -269,7 +277,7 @@ describe("messages handler orchestration", () => {
 
     expect(response.status).toBe(200)
     expect(await response.text()).toBe("messages")
-    expect(findEndpointModel).toHaveBeenCalledWith("small-model")
+    expect(findEndpointModelWithRefresh).toHaveBeenCalledWith("small-model")
 
     const expectedSessionId = actualUtilsModule.getUUID("session-123")
     const expectedRequestId = actualUtilsModule.generateRequestIdFromPayload(

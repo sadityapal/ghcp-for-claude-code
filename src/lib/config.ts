@@ -13,7 +13,7 @@ export interface AppConfig {
   responsesApiContextManagementModels?: Array<string>
   modelReasoningEfforts?: Record<
     string,
-    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >
   useFunctionApplyPatch?: boolean
   useMessagesApi?: boolean
@@ -235,7 +235,7 @@ export function isResponsesApiContextManagementModel(model: string): boolean {
 
 export function getReasoningEffortForModel(
   model: string,
-): "none" | "minimal" | "low" | "medium" | "high" | "xhigh" {
+): "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" {
   const config = getConfig()
   return config.modelReasoningEfforts?.[model] ?? "high"
 }

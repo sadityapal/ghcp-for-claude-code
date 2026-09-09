@@ -5,6 +5,7 @@ import { streamSSE } from "hono/streaming"
 import { awaitApproval } from "~/lib/approval"
 import { getConfig, isResponsesApiWebSearchEnabled } from "~/lib/config"
 import { createHandlerLogger, debugJson, debugJsonTail } from "~/lib/logger"
+import { findEndpointModelWithRefresh } from "~/lib/models"
 import { checkRateLimit } from "~/lib/rate-limit"
 import { state } from "~/lib/state"
 import { generateRequestIdFromPayload, getUUID } from "~/lib/utils"
@@ -48,9 +49,7 @@ export const handleResponses = async (c: Context) => {
 
   compactInputByLatestCompaction(payload)
 
-  const selectedModel = state.models?.data.find(
-    (model) => model.id === payload.model,
-  )
+  const selectedModel = await findEndpointModelWithRefresh(payload.model)
   const supportsResponses =
     selectedModel?.supported_endpoints?.includes(RESPONSES_ENDPOINT) ?? false
 

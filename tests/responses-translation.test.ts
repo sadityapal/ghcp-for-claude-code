@@ -100,6 +100,18 @@ describe("translateAnthropicMessagesToResponsesPayload", () => {
     expect(result.prompt_cache_key).toBe("7d0e2f61-4b5c-4a9d-8f11-2c3d4e5f6a7b")
   })
 
+  it("preserves max reasoning effort for Astra", () => {
+    const result = translateAnthropicMessagesToResponsesPayload({
+      ...samplePayload,
+      model: "gpt-6-astra",
+      output_config: {
+        effort: "max",
+      },
+    })
+
+    expect(result.reasoning?.effort).toBe("max")
+  })
+
   it("maps tool_reference tool results into function_call_output text", () => {
     const result = translateAnthropicMessagesToResponsesPayload({
       model: "gpt-4.1",

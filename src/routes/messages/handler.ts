@@ -8,7 +8,7 @@ import { awaitApproval } from "~/lib/approval"
 import { COMPACT_REQUEST } from "~/lib/compact"
 import { getSmallModel, isMessagesApiEnabled } from "~/lib/config"
 import { createHandlerLogger, debugJson } from "~/lib/logger"
-import { findEndpointModel } from "~/lib/models"
+import { findEndpointModelWithRefresh } from "~/lib/models"
 import { checkRateLimit } from "~/lib/rate-limit"
 import { state } from "~/lib/state"
 import { generateRequestIdFromPayload, getRootSessionId } from "~/lib/utils"
@@ -28,6 +28,10 @@ import {
 import { parseSubagentMarkerFromFirstUser } from "./subagent-marker"
 
 const logger = createHandlerLogger("messages-handler")
+
+export const messagesHandlerDependencies = {
+  findEndpointModelWithRefresh,
+}
 
 export async function handleCompletion(c: Context) {
   await checkRateLimit(state)
@@ -81,7 +85,9 @@ export async function handleCompletion(c: Context) {
 
   const requestedModel = anthropicPayload.model
   const selectedModel = resolveModelWithLongContext(
-    findEndpointModel(anthropicPayload.model),
+    await messagesHandlerDependencies.findEndpointModelWithRefresh(
+      anthropicPayload.model,
+    ),
     anthropicBeta,
   )
 

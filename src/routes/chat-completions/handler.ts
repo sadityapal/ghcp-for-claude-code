@@ -4,6 +4,7 @@ import { streamSSE, type SSEMessage } from "hono/streaming"
 
 import { awaitApproval } from "~/lib/approval"
 import { createHandlerLogger, debugJson, debugJsonTail } from "~/lib/logger"
+import { findEndpointModelWithRefresh } from "~/lib/models"
 import { checkRateLimit } from "~/lib/rate-limit"
 import { state } from "~/lib/state"
 import { generateRequestIdFromPayload, getUUID, isNullish } from "~/lib/utils"
@@ -22,9 +23,15 @@ export async function handleCompletion(c: Context) {
   debugJsonTail(logger, "Request payload:", { value: payload, tailLength: 400 })
 
   // Find the selected model
-  const selectedModel = state.models?.data.find(
-    (model) => model.id === payload.model,
-  )
+  let selectedModel
+  try {
+    selectedModel = await findEndpointModelWithRefresh(payload.model)
+  } catch (error) {
+    logger.warn(
+      "Failed to refresh model catalog; forwarding Chat Completions request",
+      error,
+    )
+  }
 
   if (selectedModel?.id === "gpt-5.4") {
     return c.json(

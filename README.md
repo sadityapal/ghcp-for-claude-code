@@ -709,6 +709,10 @@ bun run start start
 
 ## Usage Tips
 
+- The proxy refreshes GitHub Copilot's model catalog every 30 minutes while
+  it is running. Requests for an unknown model trigger an immediate refresh
+  when the catalog has not been checked in the previous minute, so newly
+  launched models do not require routine container restarts.
 - To avoid hitting GitHub Copilot's rate limits, you can use the following flags:
   - `--manual`: Enables manual approval for each request, giving you full control over when requests are sent.
   - `--rate-limit <seconds>`: Enforces a minimum time interval between requests. For example, `copilot-api start --rate-limit 30` will ensure there's at least a 30-second gap between requests.

@@ -91,11 +91,13 @@ export const translateAnthropicMessagesToResponsesPayload = (
     parallel_tool_calls: true,
     reasoning: {
       effort:
-        budgetToEffort(
+        payload.output_config?.effort
+        ?? budgetToEffort(
           payload.thinking?.type === "enabled" ?
             payload.thinking.budget_tokens
           : undefined,
-        ) ?? getReasoningEffortForModel(payload.model),
+        )
+        ?? getReasoningEffortForModel(payload.model),
       summary: "detailed",
     },
     include: ["reasoning.encrypted_content"],

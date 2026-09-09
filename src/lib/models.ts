@@ -1,6 +1,7 @@
 import type { Model } from "~/services/copilot/get-models"
 
 import { state } from "~/lib/state"
+import { refreshModelsOnMiss } from "~/lib/utils"
 
 export const findEndpointModel = (sdkModelId: string): Model | undefined => {
   const models = state.models?.data ?? []
@@ -37,6 +38,18 @@ export const findEndpointModel = (sdkModelId: string): Model | undefined => {
   }
 
   return undefined
+}
+
+export const findEndpointModelWithRefresh = async (
+  sdkModelId: string,
+): Promise<Model | undefined> => {
+  const cachedModel = findEndpointModel(sdkModelId)
+  if (cachedModel) {
+    return cachedModel
+  }
+
+  await refreshModelsOnMiss()
+  return findEndpointModel(sdkModelId)
 }
 
 /**

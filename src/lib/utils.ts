@@ -20,14 +20,91 @@ export const sleep = (ms: number) =>
 export const isNullish = (value: unknown): value is null | undefined =>
   value === null || value === undefined
 
-export async function cacheModels(): Promise<void> {
-  const models = await getModels()
-  state.models = {
-    ...models,
-    data: models.data.filter(
-      (model) =>
-        model.model_picker_enabled || model.capabilities.type === "embeddings",
-    ),
+let modelRefreshPromise: Promise<void> | null = null
+let lastModelRefreshStartedAt: number | null = null
+let lastModelRefreshError: Error | null = null
+
+export function cacheModels(): Promise<void> {
+  if (modelRefreshPromise) {
+    return modelRefreshPromise
+  }
+
+  lastModelRefreshStartedAt = Date.now()
+  modelRefreshPromise = getModels()
+    .then((models) => {
+      state.models = {
+        ...models,
+        data: models.data.filter(
+          (model) =>
+            model.model_picker_enabled
+            || model.capabilities.type === "embeddings",
+        ),
+      }
+      lastModelRefreshError = null
+    })
+    .catch((error: unknown) => {
+      const refreshError =
+        error instanceof Error ? error : new Error(String(error))
+      lastModelRefreshError = refreshError
+      throw refreshError
+    })
+    .finally(() => {
+      modelRefreshPromise = null
+    })
+
+  return modelRefreshPromise
+}
+
+export const MODEL_MISS_REFRESH_COOLDOWN_MS = 60 * 1000
+
+export function refreshModelsOnMiss(): Promise<void> {
+  if (modelRefreshPromise) {
+    return modelRefreshPromise
+  }
+
+  const recentlyRefreshed =
+    lastModelRefreshStartedAt !== null
+    && Date.now() - lastModelRefreshStartedAt < MODEL_MISS_REFRESH_COOLDOWN_MS
+
+  if (!recentlyRefreshed) {
+    return cacheModels()
+  }
+
+  return lastModelRefreshError ?
+      Promise.reject(lastModelRefreshError)
+    : Promise.resolve()
+}
+
+export const MODEL_REFRESH_INTERVAL_MS = 30 * 60 * 1000
+let modelRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let modelRefreshLoopActive = false
+
+const scheduleModelRefresh = () => {
+  if (!modelRefreshLoopActive) return
+
+  modelRefreshTimer = setTimeout(async () => {
+    try {
+      await cacheModels()
+      consola.info("Refreshed model catalog")
+    } catch (error) {
+      consola.error("Failed to refresh model catalog", error)
+    } finally {
+      scheduleModelRefresh()
+    }
+  }, MODEL_REFRESH_INTERVAL_MS)
+}
+
+export const startModelRefreshLoop = () => {
+  stopModelRefreshLoop()
+  modelRefreshLoopActive = true
+  scheduleModelRefresh()
+}
+
+export const stopModelRefreshLoop = () => {
+  modelRefreshLoopActive = false
+  if (modelRefreshTimer) {
+    clearTimeout(modelRefreshTimer)
+    modelRefreshTimer = null
   }
 }
 

@@ -28,7 +28,7 @@ export async function forwardError(
       }
     }
 
-    const errorText = await error.response.text()
+    const errorText = await error.response.clone().text()
     let errorJson: unknown
     try {
       errorJson = JSON.parse(errorText)
